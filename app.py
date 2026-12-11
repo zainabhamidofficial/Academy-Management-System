@@ -1,5 +1,5 @@
 # =====================================================================
-# ACADEMY MANAGEMENT SYSTEM  (practice app - fake data only)
+# ACADEMY LMS
 # ---------------------------------------------------------------------
 # ONE file holds the whole app. Streamlit runs it from top to bottom
 # every time you click something, so the order of the code matters.
@@ -7,7 +7,7 @@
 # Labeled blocks:
 #   1. SETUP       - imports and page settings
 #   2. DATABASE    - creating the database + small helper functions
-#   3. SIDEBAR     - "Load demo data" button and record counts
+#   3. SIDEBAR     - record counts
 #   4. MAIN PAGE   - title and the 4 tabs
 #        TAB 1: Students Admission
 #        TAB 2: Fees Record
@@ -21,12 +21,12 @@
 # =====================================================================
 import os                                   # to find where this file lives
 import sqlite3                              # built-in database (no install needed)
-from datetime import date, datetime, timedelta   # to work with dates
+from datetime import date, datetime         # to work with dates
 import pandas as pd                         # to build and show tables
 import streamlit as st                      # the app/website builder
 
 # Browser tab title and icon. Must be the FIRST Streamlit command.
-st.set_page_config(page_title="Academy Management System", page_icon="🎓")
+st.set_page_config(page_title="Academy LMS", page_icon="🎓")
 
 
 # =====================================================================
@@ -215,88 +215,6 @@ def show_flash():
             st.error(message)
 
 
-def load_demo_data():
-    """Fill the database with FAKE records so you can test quickly.
-    Safe to click more than once: 'INSERT OR IGNORE' skips anything
-    that already exists, so nothing gets doubled."""
-    conn = get_connection()
-    today = date.today()
-    this_month = today.strftime("%Y-%m")
-
-    # The 4 class/section combinations we spread students across.
-    groups = [("9", "A"), ("9", "B"), ("10", "A"), ("10", "B")]
-
-    # ---- 10 fake students ----
-    students = []
-    for i in range(10):
-        roll_no = "AC-" + str(today.year) + "-" + str(i + 1).zfill(3)
-        class_name, section = groups[i % 4]
-        fee = 2000 if class_name == "9" else 2500
-        gender = "Male" if i % 2 == 0 else "Female"
-        conn.execute(
-            """INSERT OR IGNORE INTO students
-               (roll_no, name, father_name, class, section, gender, phone,
-                admission_date, monthly_fee, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')""",
-            (roll_no, "Demo Student " + str(i + 1).zfill(2),
-             "Demo Father " + str(i + 1).zfill(2), class_name, section,
-             gender, "0300000" + str(i + 1).zfill(4), today.isoformat(), fee),
-        )
-        students.append((roll_no, class_name, section, fee))
-
-    # ---- Fees for this month: some paid, some partial, some unpaid ----
-    for i, (roll_no, class_name, section, fee) in enumerate(students):
-        if i % 3 == 0:
-            paid = fee
-        elif i % 3 == 1:
-            paid = fee // 2
-        else:
-            paid = 0
-        paid_date = today.isoformat() if paid > 0 else None
-        conn.execute(
-            """INSERT OR IGNORE INTO fees
-               (roll_no, month, amount_due, amount_paid, paid_date)
-               VALUES (?, ?, ?, ?, ?)""",
-            (roll_no, this_month, fee, paid, paid_date),
-        )
-
-    # ---- One test per class/section, with marks ----
-    for (class_name, section) in groups:
-        already = conn.execute(
-            "SELECT id FROM tests WHERE class=? AND section=? AND title=?",
-            (class_name, section, "Demo Math Quiz"),
-        ).fetchone()
-        if already:
-            continue
-        cursor = conn.execute(
-            """INSERT INTO tests (class, section, subject, title, test_date, total_marks)
-               VALUES (?, ?, 'Math', 'Demo Math Quiz', ?, 50)""",
-            (class_name, section, (today - timedelta(days=7)).isoformat()),
-        )
-        test_id = cursor.lastrowid
-        for i, (roll_no, c, s, fee) in enumerate(students):
-            if c == class_name and s == section:
-                marks = 20 + (i * 7) % 30
-                conn.execute(
-                    "INSERT OR IGNORE INTO marks (test_id, roll_no, marks_obtained) VALUES (?, ?, ?)",
-                    (test_id, roll_no, marks),
-                )
-
-    # ---- Attendance for the last 5 days ----
-    pattern = ["Present", "Present", "Present", "Present", "Absent", "Late", "Present"]
-    for days_back in range(5):
-        day = (today - timedelta(days=days_back)).isoformat()
-        for i, (roll_no, class_name, section, fee) in enumerate(students):
-            status = pattern[(i * 3 + days_back) % 7]
-            conn.execute(
-                "INSERT OR IGNORE INTO attendance (roll_no, date, status) VALUES (?, ?, ?)",
-                (roll_no, day, status),
-            )
-
-    conn.commit()
-    conn.close()
-
-
 # Create the tables every time the app runs. If something goes wrong,
 # show a friendly message instead of a scary error.
 try:
@@ -310,15 +228,7 @@ except Exception:
 # 3. SIDEBAR  (the panel on the left)
 # =====================================================================
 
-# When this button is clicked, we load the fake records.
-if st.sidebar.button("Load demo data"):
-    try:
-        load_demo_data()
-        st.sidebar.success("Demo data loaded!")
-    except Exception:
-        st.sidebar.error("Could not load demo data. Please try again.")
-
-# Show how many records exist, so you can SEE the button worked.
+# Show how many records exist in the database.
 st.sidebar.write("**Records in database**")
 st.sidebar.write("Students:", count_rows("students"))
 st.sidebar.write("Fee records:", count_rows("fees"))
@@ -331,7 +241,7 @@ st.sidebar.write("Attendance:", count_rows("attendance"))
 # 4. MAIN PAGE  (title + 4 tabs)
 # =====================================================================
 
-st.title("🎓 Academy Management System")
+st.title("🎓 Academy LMS")
 st.write("Manage students, fees, tests and attendance in one place.")
 
 # Show a saved message (from an action that refreshed the page), if there is one.
@@ -437,7 +347,7 @@ with tab1:
         shown = shown[shown["Status"] == status_filter]
 
     if shown.empty:
-        st.info("No students to show. Add one above or click 'Load demo data' in the sidebar.")
+        st.info("No students to show yet. Add one using the form above.")
     else:
         st.dataframe(shown, hide_index=True)
 
@@ -472,7 +382,7 @@ with tab2:
     active = get_active_students()
 
     if active.empty:
-        st.info("No students yet. Add students in the first tab or click 'Load demo data'.")
+        st.info("No students yet. Add students in the first tab.")
     else:
         # Pick a student and a month.
         options = [r["roll_no"] + " - " + r["name"] for _, r in active.iterrows()]
@@ -617,7 +527,7 @@ with tab3:
     section_list = get_section_list()
 
     if not class_list:
-        st.info("No students yet. Add students first, or click 'Load demo data'.")
+        st.info("No students yet. Add students in the first tab.")
     else:
         with st.form("test_form"):
             t1, t2 = st.columns(2)
@@ -760,7 +670,7 @@ with tab4:
     att_sections = get_section_list()
 
     if not att_classes:
-        st.info("No students yet. Add students first, or click 'Load demo data'.")
+        st.info("No students yet. Add students in the first tab.")
     else:
         a1, a2, a3 = st.columns(3)
         att_class = a1.selectbox("Class", att_classes, key="att_class")
